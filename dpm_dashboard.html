@@ -1789,7 +1789,7 @@ const RAW_COLORS = ['#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e', '#e6a
 const layerColor = ly => (ly.dag === 'pipeline' ? RES_COLORS : RAW_COLORS)[ly.ci];
 // 기간 선택. step = 데이터 간격(분) — 기간이 달라도 점 수가 비슷하게 (실제: query_range의 step)
 const RES_RANGES = [
-  { k: '6h',  label: '6시간',  hours: 6,   step: 1 },
+  { k: '6h',  label: '6시간',  hours: 6,   step: 5 },
   { k: '24h', label: '24시간', hours: 24,  step: 5 },
   { k: '3d',  label: '3일',    hours: 72,  step: 10 },
   { k: '7d',  label: '7일',    hours: 168, step: 20 },
