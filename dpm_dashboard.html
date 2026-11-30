@@ -486,6 +486,8 @@
   .res-exp:hover { background: var(--gray-bg); color: var(--text); }
   .res-exp svg { transition: transform .32s; }
   .res-exp.open svg { transform: rotate(180deg); }
+  .tsv .tot-ar { fill: var(--run-bg); opacity: .8; }
+  .tsv .tot-ln { fill: none; stroke: var(--run-solid); stroke-width: 1.5; stroke-linejoin: round; }
   .tsv .stk { stroke: none; opacity: .88; }
   .tsv .dl { stroke: var(--border); }
   .tsv .xt { stroke: #8c959f; stroke-width: 1; }
@@ -1788,13 +1790,14 @@ const RES_COLORS = ['#4c78a8', '#f58518', '#54a24b', '#72b7b2', '#eeca3b', '#b27
 const RAW_COLORS = ['#1b9e77', '#d95f02', '#7570b3', '#e7298a', '#66a61e', '#e6ab02', '#a6761d', '#666666'];
 const layerColor = ly => (ly.dag === 'pipeline' ? RES_COLORS : RAW_COLORS)[ly.ci];
 // 기간 선택. step = 데이터 간격(분) — 기간이 달라도 점 수가 비슷하게 (실제: query_range의 step)
+// stack: true = 제품·DAG별로 쌓음, false = 총합 하나만 (실제: 제품별로 나누지 않고 sum()만 조회)
 const RES_RANGES = [
-  { k: '6h',  label: '6시간',  hours: 6,   step: 5 },
-  { k: '24h', label: '24시간', hours: 24,  step: 5 },
-  { k: '3d',  label: '3일',    hours: 72,  step: 10 },
-  { k: '7d',  label: '7일',    hours: 168, step: 20 },
+  { k: '6h',  label: '6시간',  hours: 6,   step: 5,  stack: true },
+  { k: '24h', label: '24시간', hours: 24,  step: 5,  stack: true },
+  { k: '3d',  label: '3일',    hours: 72,  step: 10, stack: true },
+  { k: '7d',  label: '7일',    hours: 168, step: 20, stack: false },
 ];
-let resRange = '7d';
+let resRange = '3d';
 const RES_CACHE = {};
 const getRes = k => RES_CACHE[k] || (RES_CACHE[k] = buildRes(RES_RANGES.find(r => r.k === k)));
 function buildRes(rg) {
@@ -1883,7 +1886,7 @@ function buildRes(rg) {
     cpu: sum(pipePods, 'cpu') + sum(rawPods, 'cpu'),
     pipePods: pipePods.length, rawPods: rawPods.length,
   };
-  return { t, names, layers, mem, cpu, cur, hours: rg.hours };
+  return { t, names, layers, mem, cpu, cur, hours: rg.hours, stack: rg.stack };
 }
 let RES = getRes(resRange);
 
@@ -1972,7 +1975,10 @@ function drawRes() {
   }
   // 층 (아래 제품부터)
   const P = arr => arr.map((v, i) => `${x(t[i]).toFixed(1)},${y(v).toFixed(1)}`);
-  cum.forEach((top, k) => {
+  if (!RES.stack) {
+    const pts = P(total).join(' L');
+    s += `<path class="tot-ar" d="M${x(t0)},${y(0)} L${pts} L${x(t1)},${y(0)} Z"/><path class="tot-ln" d="M${pts}"/>`;
+  } else cum.forEach((top, k) => {
     const bot = k ? cum[k - 1] : new Array(n).fill(0);
     s += `<path class="stk" fill="${layerColor(layers[k])}" d="M${P(top).join(' L')} L${P(bot).reverse().join(' L')} Z"/>`;
   });
@@ -1997,12 +2003,12 @@ document.getElementById('p0').addEventListener('mousemove', e => {
   const tt = new Date(RES.t[i]), data = RES[resMetric], unit = resMetric === 'mem' ? 'GiB' : 'core';
   // 제품 · DAG 구분 없이 한 목록, 큰 값부터. 앞에 그래프 층 색 표시
   const sw = c => `<i class="tsw" style="background:${c}"></i>`;
-  const rows = RES.layers.filter(ly => data[ly.key][i] > 0.05)
+  const rows = !RES.stack ? [] : RES.layers.filter(ly => data[ly.key][i] > 0.05)
     .sort((a, b) => data[b.key][i] - data[a.key][i])
     .map(ly => `${sw(layerColor(ly))}${`${ly.nm} (${ly.dag === 'raw' ? 'raw' : 'pipe'})`.padEnd(12)}${data[ly.key][i].toFixed(1).padStart(7)}`);
   const tot = RES.layers.reduce((a, ly) => a + data[ly.key][i], 0);
   el.dataset.tip = '1';   // 전역 tooltip이 이 칸을 대상으로 잡게 함
-  el.dataset.tipHtml = `${md(tt)} (${DOW[tt.getDay()]}) ${pad(tt.getHours())}:${pad(tt.getMinutes())}\n${sw('transparent')}합계${' '.repeat(8)}${tot.toFixed(1).padStart(7)} ${unit}${rows.length ? '\n' + rows.join('\n') : ''}`;
+  el.dataset.tipHtml = `${md(tt)} (${DOW[tt.getDay()]}) ${pad(tt.getHours())}:${pad(tt.getMinutes())}\n${RES.stack ? sw('transparent') + '합계' + ' '.repeat(8) : '합계'}${tot.toFixed(1).padStart(7)} ${unit}${rows.length ? '\n' + rows.join('\n') : ''}`;
   const hx = g.L + (g.W - g.L - g.R) * i / (RES.t.length - 1);
   hv.setAttribute('x1', hx); hv.setAttribute('x2', hx); hv.style.display = '';
 });
