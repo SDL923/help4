@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DPM 일일 보고 구조도</title>
+<style>
+:root{color-scheme:light}
+body{margin:0;background:#fff;min-height:100vh;display:grid;place-items:center;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif}
+.wrap{width:100%;overflow-x:auto}
+svg{display:block;width:100%;min-width:760px;max-width:1130px;margin:auto}
+text{text-anchor:middle;fill:#1b2733;font-size:14px}
+.h{font-size:23px;font-weight:700;text-anchor:start}
+.t{font-size:17px;font-weight:700}
+.s{font-size:13px;fill:#566573}
+.g{font-size:14px;font-weight:700;fill:#566573}
+.zone{fill:#f7f9fb;stroke:#a9b5c0;stroke-dasharray:5 5}
+.node{fill:#fff;stroke:#8a99a8;stroke-width:1.5}
+.core{fill:#1f4e79}.core-t{fill:#fff}
+.i{fill:none;stroke:#1f4e79;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.w{fill:none;stroke:#2f75b5;stroke-width:2.5;stroke-dasharray:9 6}
+.num{fill:#2f75b5}.nt{fill:#fff;font-size:13px;font-weight:700}
+@media print{.w{stroke-dasharray:none}svg{min-width:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}@page{size:landscape;margin:12mm}}
+</style>
+</head>
+<body><div class="wrap">
+<svg viewBox="0 0 1038 450" role="img" aria-label="Airflow 실행 현황을 daily_report가 조회하고, S3의 수신자 명단을 읽어 Knox API로 수신자의 메일함과 메신저 대화방에 보내는 구조">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f75b5"/></marker></defs>
+<text class="h" x="30" y="40">DPM 일일 보고 구조도</text>
+
+<rect class="zone" x="330" y="80" width="220" height="200" rx="12"/><text class="g" x="440" y="106">AIP</text>
+<rect class="zone" x="670" y="80" width="190" height="200" rx="12"/><text class="g" x="765" y="106">Knox API</text>
+
+<path class="w" d="M210 185H346" marker-end="url(#a)"/>
+<path class="w" d="M440 340V239" marker-end="url(#a)"/>
+<path class="w" d="M530 185H602Q610 185 610 177V157Q610 149 618 149H686" marker-end="url(#a)"/>
+<path class="w" d="M530 185H602Q610 185 610 193V221Q610 229 618 229H686" marker-end="url(#a)"/>
+<path class="w" d="M840 149H946" marker-end="url(#a)"/>
+<path class="w" d="M840 229H946" marker-end="url(#a)"/>
+
+<rect class="node" x="30" y="135" width="180" height="100" rx="10"/><text class="t" x="120" y="181">Airflow</text><text class="s" x="120" y="205">DPM pipeline</text>
+<rect class="core" x="350" y="135" width="180" height="100" rx="10"/><text class="t core-t" x="440" y="181">daily_report</text><text class="s core-t" x="440" y="205">매일 09:00 자동 실행</text>
+<rect class="node" x="350" y="340" width="180" height="80" rx="10"/><text class="t" x="440" y="376">S3</text><text class="s" x="440" y="399">수신자 명단 / 메신저 방 ID</text>
+<rect class="node" x="690" y="123" width="150" height="52" rx="10"/><text x="765" y="154">Mail API</text>
+<rect class="node" x="690" y="203" width="150" height="52" rx="10"/><text x="765" y="234">Messenger API</text>
+<circle class="node" cx="980" cy="149" r="28"/><g class="i" transform="translate(965 134) scale(1.25)"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M3 6.5L12 13.5L21 6.5"/></g>
+<circle class="node" cx="980" cy="229" r="28"/><g class="i" transform="translate(965 214) scale(1.25)"><path d="M4 4H20A2 2 0 0 1 22 6V15A2 2 0 0 1 20 17H11L6 21.5V17H4A2 2 0 0 1 2 15V6A2 2 0 0 1 4 4ZM7 10.5H7.1M12 10.5H12.1M17 10.5H17.1"/></g>
+
+<circle class="num" cx="270" cy="133" r="12"/><text class="nt" x="270" y="138">1</text><text x="270" y="168">현황 조회</text>
+<circle class="num" cx="466" cy="310" r="12"/><text class="nt" x="466" y="315">2</text><text x="522" y="315">명단 확인</text>
+<circle class="num" cx="610" cy="103" r="12"/><text class="nt" x="610" y="108">3</text><text x="610" y="136">발송</text>
+</svg></div></body></html>
