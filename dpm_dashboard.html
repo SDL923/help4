@@ -455,6 +455,39 @@
   .ib.retry { background: var(--run-bg); color: var(--run); }
   .ib.ok { background: var(--gray-bg); color: var(--text2); font-weight: 500; }
 
+  /* ---------- (4) 메모리 피크 · 최근 8주 ---------- */
+  .mp-box { width: 380px; }   /* 발행 현황 격자와 같은 폭 → 왼쪽 열이 늘어나지 않음 */
+  /* 표: 테두리 상자 + 헤더 줄 배경 + 이름 열 구분선 (이번 주 요약 달력과 같은 방식) → 범례·설명과 구분 */
+  .mpt { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  table.mps { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+  .mps th { background: #fafbfc; font-size: 11px; font-weight: 600; color: var(--text2); padding: 5px 2px;
+            text-align: center; white-space: nowrap; border-bottom: 1px solid var(--border-soft); }
+  .mps th.grp { color: var(--text); border-bottom: 0; }
+  .mps th.grp span { font-weight: 400; color: var(--text3); margin-left: 2px; }
+  .mps th.sub { font: 10px var(--mono); color: var(--text3); padding-top: 0; }
+  .mps thead tr:last-child th { border-bottom-color: var(--border); }
+  .mps th.nm, .mps td.nm { width: 64px; text-align: left; padding-left: 10px; border-right: 1px solid var(--border-soft); }
+  .mps th.nm { vertical-align: bottom; border-bottom-color: var(--border); }
+  .mps td.nm { font-family: inherit; font-size: 12px; font-weight: 600; color: var(--text); }
+  .mps .g2 { border-left: 1px solid var(--border-soft); }
+  .mps td { height: 26px; border-bottom: 1px solid var(--border-soft); text-align: center; font: 12px var(--mono); color: var(--text); }
+  .mps tbody tr:last-child td { border-bottom: 0; }
+  .mps td.v { cursor: pointer; }
+  .mps td.hov { background: #f6f8fa; }
+  .mps td.na { color: var(--text3); }
+  /* 상세: 현재 request·limit과 비교 — 글자 색만. request 90%↑ = 주황(눈여겨볼 것), limit 90%↑ = 빨강(OOM 직전) */
+  .mps td.near-req { color: var(--warn); font-weight: 600; }
+  .mps td.near-lim { color: var(--fail); font-weight: 600; }
+  /* raw 상세: 칸이 하나라 표를 내용 폭만큼만 */
+  .mpt.fit { display: table; }
+  .mpt.fit table.mps { width: auto; }
+  .mpt.fit th:not(.nm), .mpt.fit td:not(.nm) { width: 72px; }
+  /* raw 상세 점 그래프: 점 색 기준은 표 글자 색과 같음. 투명 테두리로 마우스 잡는 범위를 넓힘 */
+  .mpc .mpd { fill: var(--run-solid); stroke: transparent; stroke-width: 6; }
+  .mpc .mpd.near-req { fill: var(--warn); }
+  .mpc .mpd.near-lim { fill: var(--fail); }
+  .mpc .mpd:hover { stroke: rgba(9,105,218,.25); stroke-width: 4; }
+
   /* ---------- tooltip ---------- */
   /* ---------- (0) DPM 리소스 현황 ---------- */
   #p0 { padding: 10px 18px; position: relative; }
@@ -534,8 +567,11 @@
   <!-- (2) 선택 제품 상세 -->
   <section class="panel" id="p2"></section>
 
+  <!-- (4) 메모리 피크 · 최근 8주 (발행 현황 아래, 같은 폭) -->
+  <section class="panel" id="p4"></section>
+
   <!-- (3) 실패·재시도 -->
-  <section class="panel full" id="p3"></section>
+  <section class="panel" id="p3"></section>
 </main>
 
 </div>
@@ -2037,6 +2073,277 @@ document.getElementById('p0').addEventListener('change', e => {
   renderRes();
 });
 
+/* ---------- (4) 메모리 피크 · 최근 8주 ---------- */
+// 실제: S3 .../resources/{gen}/{product}/{pipeline|raw}/*.json (수집 DAG가 매일 06:47 KST에 씀)
+//   처음 화면  제품마다 pipeline · raw_data 각각, 최근 8주 성공 실행의 run_peak.mem_bytes → 최대 / P90 / 평균
+//   pipeline 칸을 누르면  모듈 × step, 칸 = 성공 실행들의 tasks[].mem.peak → 최대 / P90 / 평균 (null은 빼고 계산)
+//                         글자 색: 현재 request 90%↑ 주황, limit 90%↑ 빨강. 툴팁에 현재 request·limit
+//   raw_data 칸을 누르면  pipeline과 같은 방식. 태스크가 하나라 tasks[0].mem.peak 한 칸
+//   바이트 → GiB (÷ 1024³). 실패한 실행은 계산에서 뺌. 실행 중인 실행은 아직 파일이 없음
+const MP_WEEKS = 8;
+const MP_COLLECT = '06:47';   // 목업 전용: 수집 DAG 실행 시각 가정 (실제 시각은 미확정). 실제 화면은 S3에 파일이 있으면 수집된 것으로 봄
+const MP_VIEWS = [{ k: 'max', label: '최대' }, { k: 'p90', label: 'P90' }, { k: 'avg', label: '평균' }];
+let mpTab = 'pipeline';   // 상세를 연 쪽: pipeline | raw
+let mpSel = null;         // 누른 제품. null이면 요약 표
+let mpView = 'max';       // pipeline 모듈 × step 칸 값
+
+// 목업: 제품마다 모듈·step별 기본 피크에 주별 추세·흔들림을 더해 8주치 실행 파일을 만듦
+function buildMemPeak() {
+  const mon = new Date(NOW);
+  mon.setHours(0, 0, 0, 0);
+  mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
+  const out = {};
+  MOCK.pipeline.products.forEach(p => {
+    const r = rng('mp.' + p.name);
+    const det = MOCK.detail[p.name];
+    const nMod = det && det.modules ? det.modules.length : 6 + Math.floor(r() * 7);
+    const mods = Array.from({ length: nMod }, (_, i) => 'M' + pad(i + 1));
+    const trend = lerp(-0.01, 0.035, r());   // 주당 변화율
+    const base = {};
+    mods.forEach(m => MOCK.steps.forEach(s => {
+      const P = MOCK.stepProfile[s];
+      base[`${m}.${s}`] = P.memReq * lerp(P.mem[0], P.mem[1], r());
+    }));
+    const [day, hm] = (MOCK.schedule[p.name] || '월 02:00').split(' ');
+    const [hh, mm] = hm.split(':').map(Number);
+    const noName = p.name === 'PBGH' ? 2 : 0;   // 목업: pod 이름에 제품명이 없던 예전 실행 → run_peak null
+    const weeks = p.history.slice(-MP_WEEKS).map((st, w) => {
+      if (st !== 'ok' && st !== 'fail') return { st, tasks: null, peak: null };
+      const k = 1 + trend * (w - (MP_WEEKS - 1));
+      const failMod = st === 'fail' ? Math.floor(r() * nMod) : -1;
+      const failStep = 1 + Math.floor(r() * (MOCK.steps.length - 1));
+      const tasks = {};
+      mods.forEach((m, mi) => MOCK.steps.forEach((s, si) => {
+        let v = base[`${m}.${s}`] * k * lerp(0.9, 1.1, r());
+        if (mi === failMod && si > failStep) v = null;   // 실패 뒤 step은 돌지 않음
+        else if (r() < 0.02) v = null;                  // 일부 태스크만 Prometheus 기록 없음
+        tasks[`${m}.${s}`] = v == null ? null : +v.toFixed(1);
+      }));
+      // run_peak: 동시에 돈 pod 메모리 합의 최대 (목업: 모듈별 최고값 상위 maxConcurrent개 합)
+      const modPk = mods.map(m => Math.max(0, ...MOCK.steps.map(s => tasks[`${m}.${s}`] || 0))).sort((a, b) => b - a);
+      let peak = modPk.slice(0, MOCK.maxConcurrent).reduce((a, b) => a + b, 0) * lerp(0.82, 0.95, r());
+      if (st === 'fail') peak *= lerp(0.6, 0.85, r());
+      const start = new Date(mon);
+      start.setDate(mon.getDate() - 7 * (MP_WEEKS - 1 - w) + ['월', '화', '수', '목', '금', '토', '일'].indexOf(day));
+      start.setHours(hh, mm);
+      const at = new Date(start.getTime() + lerp(60, 300, r()) * 60000);
+      return { st, tasks, peak: w < noName ? null : +peak.toFixed(1), at };
+    });
+    out[p.name] = { mods, weeks };
+  });
+  return out;
+}
+const MP = buildMemPeak();
+
+// 목업: raw_data 최근 8주(월요일 시작 × 7일) 일별 실행. 최근 7일은 MOCK.rawData.history를 따름
+function buildMemPeakRaw() {
+  const R = MOCK.rawData, P = R.profile;
+  const today = new Date(NOW);
+  today.setHours(0, 0, 0, 0);
+  const first = new Date(today);
+  first.setDate(today.getDate() - ((today.getDay() + 6) % 7) - 7 * (MP_WEEKS - 1));
+  const [ch, cm] = MP_COLLECT.split(':').map(Number);
+  const collect = new Date(today); collect.setHours(ch, cm);
+  const nDays = MP_WEEKS * 7;
+  const out = {};
+  R.products.forEach(p => {
+    const r = rng('mpr.' + p.name);
+    const base = P.memReq * lerp(P.mem[0], P.mem[1], r());
+    const trend = lerp(-0.003, 0.006, r());   // 하루당 변화율
+    const hist = p.history.slice(-R.days);
+    const [hh, mm] = (R.time[p.name] || '01:00').split(':').map(Number);
+    const days = [];
+    for (let i = 0; i < nDays; i++) {
+      const date = new Date(first);
+      date.setDate(first.getDate() + i);
+      const back = Math.round((today - date) / 86400000);   // 0 = 오늘
+      let st;
+      if (back < 0) st = 'future';
+      else if (back < R.days) st = hist[R.days - 1 - back];
+      else { const x = r(); st = x < 0.04 ? 'fail' : x < 0.06 ? 'none' : 'ok'; }
+      const d = { date, st, peak: null, at: null };
+      if (st === 'ok' || st === 'fail') {
+        const start = new Date(date); start.setHours(hh, mm);
+        const td = back === 0 ? (R.today[p.name] || {}) : {};
+        const dur = td.durMin != null ? td.durMin : lerp(P.dur[0], P.dur[1], r());
+        if (start.getTime() + dur * 60000 > collect.getTime()) d.st = 'pending';   // 오늘 수집 뒤에 끝남 → 내일 수집
+        else if (st === 'ok') {
+          d.peak = +(base * (1 + trend * (i - nDays + 1)) * lerp(0.85, 1.15, r())).toFixed(1);
+          d.at = new Date(start.getTime() + dur * lerp(0.3, 0.9, r()) * 60000);
+        }
+      }
+      days.push(d);
+    }
+    out[p.name] = { days };
+  });
+  return out;
+}
+const MPR = buildMemPeakRaw();
+
+const gib = v => (v >= 100 ? String(Math.round(v)) : v.toFixed(1));
+
+// 최대 · P90 · 평균. P90 = 정렬한 뒤 선형 보간 (numpy.percentile 기본값과 같음)
+function mpStats(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const q = (s.length - 1) * 0.9, i = Math.floor(q), j = Math.min(i + 1, s.length - 1);
+  return { n: s.length, max: s[s.length - 1], p90: s[i] + (s[j] - s[i]) * (q - i), avg: mean(s) };
+}
+// 제품 하나의 최근 8주 run_peak. 성공 실행만 쓰고, 실패·기록 없음은 개수만 셈
+function mpInfo(kind, name) {
+  if (kind === 'pipe') {
+    if (!MP[name]) return null;
+    const ws = MP[name].weeks;
+    return { xs: ws.filter(w => w.st === 'ok' && w.peak != null).map(w => w.peak),
+             fail: ws.filter(w => w.st === 'fail').length,
+             nul: ws.filter(w => w.st === 'ok' && w.peak == null).length };
+  }
+  if (!MPR[name]) return null;
+  const ds = MPR[name].days;
+  return { xs: ds.filter(d => d.peak != null).map(d => d.peak), fail: ds.filter(d => d.st === 'fail').length, nul: 0 };
+}
+
+function mpHead(sub, right) {
+  return `<div class="panel-head"><h2>메모리 피크</h2><span class="sub">${sub}</span>${right}</div>`;
+}
+const MP_BACK = '<button class="back" data-mpback>← 전체 제품</button>';
+// 처음 화면: 제품별 최근 8주 run_peak 요약 — pipeline · raw_data 나란히
+function mpSummaryHtml() {
+  const names = [...new Set([...MOCK.pipeline.products, ...MOCK.rawData.products].map(p => p.name))];
+  const sub = g2 => MP_VIEWS.map((v, i) => `<th class="sub${g2 && i === 0 ? ' g2' : ''}">${v.label}</th>`).join('');
+  let h = mpHead(`최근 ${MP_WEEKS}주 · GiB`, '');
+  h += `<div class="mpt"><table class="mps"><thead>
+    <tr><th class="nm" rowspan="2">제품</th><th class="grp" colspan="3">pipeline <span>주 1회</span></th><th class="grp g2" colspan="3">raw_data <span>매일</span></th></tr>
+    <tr>${sub(false)}${sub(true)}</tr>
+  </thead><tbody>`;
+  const group = (kind, nm, g2) => {
+    const info = mpInfo(kind, nm), s = info && mpStats(info.xs);
+    const cls = i => (g2 && i === 0 ? ' g2' : '');
+    if (!s) return MP_VIEWS.map((v, i) => `<td class="na${cls(i)}">${i === 1 ? '—' : ''}</td>`).join('');
+    return MP_VIEWS.map((v, i) =>
+      `<td class="v${cls(i)}" data-mpopen="${kind}|${nm}">${gib(s[v.k])}</td>`).join('');
+  };
+  names.forEach(nm => { h += `<tr><td class="nm">${nm}</td>${group('pipe', nm, false)}${group('raw', nm, true)}</tr>`; });
+  h += '</tbody></table></div>';
+  h += `<div class="panel-foot"><div class="hint">성공한 실행의 실행 전체 피크 · 실패한 실행은 뺌 · 칸을 누르면 상세</div></div>`;
+  return h;
+}
+
+// 현재 request / limit 설정 (GiB). 실제: 지금 태스크 설정값을 가져올 예정 (S3 기록의 과거 값이 아님)
+// 목업 pipeline: step 기본값(stepProfile)에서 일부 모듈·step만 낮거나 높게 잡혀 있다고 가정
+function mpConfig(name) {
+  const r = rng('mpcfg.' + name), cfg = {};
+  MP[name].mods.forEach(m => MOCK.steps.forEach(s => {
+    const P = MOCK.stepProfile[s], x = r();
+    const req = P.memReq * (x < 0.18 ? 0.75 : x > 0.88 ? 1.25 : 1);
+    cfg[`${m}.${s}`] = { req, lim: Math.max(P.memLim, req + 8) };
+  }));
+  // 목업: 빨강 예시용 — 8주 최대가 가장 큰 칸 하나는 limit이 빠듯하게 잡혀 있다고 가정
+  let top = null, topV = 0;
+  MP[name].weeks.forEach(w => { if (w.st === 'ok' && w.tasks) Object.entries(w.tasks).forEach(([k, v]) => { if (v > topV) { topV = v; top = k; } }); });
+  if (top) { const lim = Math.ceil(topV * 1.05); cfg[top] = { req: Math.min(cfg[top].req, lim - 8), lim }; }
+  return cfg;
+}
+// 목업 raw_data: 태스크 하나, rawData.profile의 request·limit
+const mpRawConfig = () => ({ req: MOCK.rawData.profile.memReq, lim: MOCK.rawData.profile.memLim });
+
+// 상세 공통: 최대 / P90 / 평균 토글, 칸 하나, 범례
+//   칸 글자 색: 보이는 값이 현재 request의 90% 이상이면 주황, limit의 90% 이상이면 빨강 (request 초과는 위험이 아님)
+function mpViewbar() {
+  return `<div class="viewbar">${MP_VIEWS.map(v =>
+    `<button data-mpview="${v.k}" class="${v.k === mpView ? 'on' : ''}">${v.label}</button>`).join('')}</div>`;
+}
+function mpCell(title, xs, c, k = mpView) {   // k: 칸에 보일 값 (max | p90 | avg)
+  const rl = `request ${+c.req.toFixed(1)} · limit ${+c.lim.toFixed(1)} GiB`;
+  const st = mpStats(xs);
+  if (!st) return `<td class="na" data-tip="${title}\n기록 없음\n${rl}">—</td>`;
+  const v = st[k];
+  const cls = v >= c.lim * 0.9 ? 'near-lim' : v >= c.req * 0.9 ? 'near-req' : '';
+  return `<td class="${cls}" data-tip="${title}\n최대 ${st.max.toFixed(1)} · P90 ${st.p90.toFixed(1)} · 평균 ${st.avg.toFixed(1)} GiB\n${rl}">${v.toFixed(1)}</td>`;
+}
+const MP_CMP_LEGEND = `<div class="panel-foot"><div class="legend">
+  <span><i class="pd" style="width:8px;height:8px;background:var(--warn)"></i>request 90%↑</span>
+  <span><i class="pd" style="width:8px;height:8px;background:var(--fail)"></i>limit 90%↑</span>
+</div></div>`;
+
+// pipeline 제품을 누르면: 모듈 × step, 칸 = 최근 8주 성공 실행의 최대 / P90 / 평균
+function mpDetailHtml(name) {
+  const D = MP[name], steps = MOCK.steps, cfg = mpConfig(name);
+  const ok = w => w.st === 'ok' && w.tasks;   // 실패한 실행은 요약에서 뺌
+  let h = mpHead(`${name} · pipeline · 최근 ${MP_WEEKS}주 · GiB`, MP_BACK) + mpViewbar();
+  h += '<div class="mpt"><table class="mps"><thead><tr><th class="nm">모듈</th>'
+    + steps.map(s => `<th>${s}</th>`).join('') + '</tr></thead><tbody>';
+  D.mods.forEach(m => {
+    h += `<tr><td class="nm">${m}</td>`;
+    steps.forEach(s => {
+      const key = `${m}.${s}`;
+      const xs = D.weeks.filter(ok).map(w => w.tasks[key]).filter(v => v != null);   // null = 기록 없음 → 뺌
+      h += mpCell(`${m} · ${s}`, xs, cfg[key]);
+    });
+    h += '</tr>';
+  });
+  return h + '</tbody></table></div>' + MP_CMP_LEGEND;
+}
+
+// raw_data 제품을 누르면: 태스크가 하나라 토글 없이 최대 · P90 · 평균을 한 줄에 (비교 방식은 pipeline과 같음)
+function mpRawDetailHtml(name) {
+  const xs = mpInfo('raw', name).xs, c = mpRawConfig();
+  let h = mpHead(`${name} · raw_data · 최근 ${MP_WEEKS}주 · GiB`, MP_BACK);
+  h += '<div class="mpt fit"><table class="mps"><thead><tr><th class="nm">태스크</th>'
+    + MP_VIEWS.map(v => `<th>${v.label}</th>`).join('') + '</tr></thead><tbody>';
+  h += `<tr><td class="nm">raw</td>${MP_VIEWS.map(v => mpCell('raw', xs, c, v.k)).join('')}</tr>`;
+  h += '</tbody></table></div>' + mpRawChart(name, c);
+  return h + MP_CMP_LEGEND;
+}
+
+// raw 상세 아래: 최근 8주 일별 실행 피크 점 + 현재 request(실선)·limit(점선). 실패한 날은 점 없음
+function mpRawChart(name, c) {
+  const days = MPR[name].days.filter(d => d.st !== 'future'), n = days.length;   // 오늘까지
+  const W = 380, H = 120, L = 24, R = 46, T = 8, B = 18;
+  const pts = days.map((d, i) => ({ i, d })).filter(o => o.d.peak != null);
+  const ymax = Math.max(c.lim, ...pts.map(o => o.d.peak)) * 1.08;
+  const x = i => L + (W - L - R) * i / (n - 1);
+  const y = v => T + (H - T - B) * (1 - v / ymax);
+  const step = ymax > 40 ? 16 : 8;
+  let s = `<svg class="tsv mpc" width="${W}" height="${H}">`;
+  for (let v = step; v < ymax; v += step)
+    s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
+  s += `<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/><text class="ax" x="${L - 4}" y="${y(0) + 3}" text-anchor="end">0</text>`;
+  // 날짜: 2주마다 월요일
+  days.forEach((d, i) => {
+    if (d.date.getDay() === 1 && Math.floor(i / 7) % 2 === 0)
+      s += `<text class="ax" x="${x(i)}" y="${H - 4}" text-anchor="middle">${md(d.date)}</text>`;
+  });
+  s += `<line class="rq" x1="${L}" x2="${W - R}" y1="${y(c.req)}" y2="${y(c.req)}"/><text class="lt" x="${W - R + 4}" y="${y(c.req) + 3}">req ${+c.req.toFixed(1)}</text>`;
+  s += `<line class="lm" x1="${L}" x2="${W - R}" y1="${y(c.lim)}" y2="${y(c.lim)}"/><text class="lt lmt" x="${W - R + 4}" y="${y(c.lim) + 3}">lim ${+c.lim.toFixed(1)}</text>`;
+  pts.forEach(({ i, d }) => {
+    const cls = d.peak >= c.lim * 0.9 ? ' near-lim' : d.peak >= c.req * 0.9 ? ' near-req' : '';
+    s += `<circle class="mpd${cls}" cx="${x(i).toFixed(1)}" cy="${y(d.peak).toFixed(1)}" r="2.5" data-tip="${md(d.date)} (${DOW[d.date.getDay()]})  ${d.peak.toFixed(1)} GiB"/>`;
+  });
+  return `<div class="sec-title" style="margin:14px 0 2px">일별 실행 피크</div>${s}</svg>`;
+}
+
+function renderMemPeak() {
+  const body = !mpSel ? mpSummaryHtml() : mpTab === 'raw' ? mpRawDetailHtml(mpSel) : mpDetailHtml(mpSel);
+  document.getElementById('p4').innerHTML = `<div class="mp-box">${body}</div>`;
+}
+
+const P4 = document.getElementById('p4');
+P4.addEventListener('click', e => {
+  if (e.target.closest('[data-mpback]')) { mpSel = null; renderMemPeak(); return; }
+  const v = e.target.closest('[data-mpview]');
+  if (v) { mpView = v.dataset.mpview; renderMemPeak(); return; }
+  const o = e.target.closest('[data-mpopen]');
+  if (o) { const [kind, nm] = o.dataset.mpopen.split('|'); mpTab = kind === 'raw' ? 'raw' : 'pipeline'; mpSel = nm; renderMemPeak(); }
+});
+// 요약 표: 마우스를 올린 칸의 묶음(최대·P90·평균 3칸)을 함께 강조
+P4.addEventListener('mouseover', e => {
+  const td = e.target.closest('td[data-mpopen]');
+  P4.querySelectorAll('td.hov').forEach(x => x.classList.remove('hov'));
+  if (td) td.parentElement.querySelectorAll(`td[data-mpopen="${td.dataset.mpopen}"]`).forEach(x => x.classList.add('hov'));
+});
+P4.addEventListener('mouseleave', () => P4.querySelectorAll('td.hov').forEach(x => x.classList.remove('hov')));
+
 /* ---------- tooltip ---------- */
 const tip = document.getElementById('tip');
 document.addEventListener('mousemove', e => {
@@ -2060,6 +2367,7 @@ renderPipeline();
 { const gb = document.getElementById('gridbox'); if (gb.offsetHeight) gb.style.minHeight = gb.offsetHeight + 'px'; }
 renderDetail();
 renderIssues();
+renderMemPeak();
 </script>
 </body>
 </html>
