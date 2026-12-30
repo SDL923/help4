@@ -482,7 +482,28 @@
   .mpt.fit { display: table; }
   .mpt.fit table.mps { width: auto; }
   .mpt.fit th:not(.nm), .mpt.fit td:not(.nm) { width: 72px; }
-  /* raw 상세 점 그래프: 점 색 기준은 표 글자 색과 같음. 투명 테두리로 마우스 잡는 범위를 넓힘 */
+  /* 상세 제목: 메모리 피크(회색) › 제품(굵게) [종류] */
+  .mp-crumb { gap: 6px; align-items: center; white-space: nowrap; }
+  .mp-crumb h2 { color: var(--text2); font-weight: 600; font-size: 13px; }
+  .mp-crumb .sep { color: var(--text3); }
+  .mp-crumb .pn { font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: -0.2px; }
+  .mp-crumb .kind { padding: 0 7px; border-radius: 10px; background: var(--gray-bg); color: var(--text2); font: 500 11px/18px var(--mono); }
+  .mp-crumb .sub { margin-left: 2px; }
+  /* 상세 표 위 한 줄: 왼쪽 토글 · 오른쪽 범례 */
+  .mp-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; min-height: 26px; }
+  .mp-bar .viewbar { margin-bottom: 0; }
+  .mp-bar .legend, .mp-ct .legend { margin-left: auto; }
+  .mp-ct { display: flex; align-items: center; margin: 14px 0 2px; }
+  .mp-ct .legend { font-weight: 400; }
+  .mp-key { font-size: 11px; gap: 10px; }
+  .mp-key span { gap: 3px; }
+  .mp-key .pd { width: 6px; height: 6px; }
+  .mpc .lt { font-size: 9px; }   /* 그래프 오른쪽 req · lim 글자 */
+  /* pipeline 상세: 칸을 누르면 아래에 주별 그래프 */
+  .mps td.pick { cursor: pointer; }
+  .mps td.pick:hover { background: #f6f8fa; }
+  .mps td.sel, .mps td.sel:hover { box-shadow: inset 0 0 0 2px var(--text); background: #fff; }
+  /* 점 그래프 (raw 일별 · pipeline 주별): 점 색 기준은 표 글자 색과 같음. 투명 테두리로 마우스 잡는 범위를 넓힘 */
   .mpc .mpd { fill: var(--run-solid); stroke: transparent; stroke-width: 6; }
   .mpc .mpd.near-req { fill: var(--warn); }
   .mpc .mpd.near-lim { fill: var(--fail); }
@@ -508,7 +529,15 @@
   .res-right { flex: 1; min-width: 0; padding-left: 20px; border-left: 1px solid var(--border-soft); }
   .res-head { display: flex; align-items: flex-end; }
   .res-head .unit { width: 36px; text-align: right; font: 10px var(--mono); color: var(--text3); }   /* 세로축 숫자와 같은 줄에 맞춤 */
-  .res-head .rsel { margin-left: auto; align-self: center; height: 26px; padding: 0 28px 0 10px; font: inherit; font-size: 12px; color: var(--text);
+  .rlbtn { margin-left: auto; margin-right: 8px; align-self: center; height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px;
+           font: inherit; font-size: 12px; color: var(--text3); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+  .rlbtn:hover { background: #f6f8fa; color: var(--text2); }
+  .rlbtn i { width: 14px; border-top: 1.5px solid currentColor; opacity: .6; }
+  .rlbtn i.lm { border-top-style: dashed; margin-left: 5px; }
+  .rlbtn.on { background: var(--gray-bg); color: var(--text); }
+  .rlbtn.on i { opacity: 1; border-top-color: #57606a; }
+  .rlbtn.on i.lm { border-top-color: var(--fail); }
+  .res-head .rsel { align-self: center; height: 26px; padding: 0 28px 0 10px; font: inherit; font-size: 12px; color: var(--text);
                     border: 1px solid var(--border); border-radius: 6px; cursor: pointer; appearance: none;
                     background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2359636e' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center; }
   .res-head .rsel:hover { border-color: #afb8c1; }
@@ -525,6 +554,7 @@
   .tsv .dl { stroke: var(--border); }
   .tsv .xt { stroke: #8c959f; stroke-width: 1; }
   .tsv .hv { stroke: var(--text); stroke-width: 1; opacity: .5; }
+  .tsv .rqv.rs { stroke: #24292f; stroke-width: 1.3; opacity: .85; }   /* 색 층 위에서도 보이게 조금 진하게 */
   .tsv .nowv { fill: var(--run); font-weight: 600; }
 
   #tip .tsw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
@@ -1834,6 +1864,7 @@ const RES_RANGES = [
   { k: '7d',  label: '7일',    hours: 168, step: 20, stack: false },
 ];
 let resRange = '3d';
+let resRL = false;   // request·limit 합계 선 표시 (버튼으로 켤 때만)
 const RES_CACHE = {};
 const getRes = k => RES_CACHE[k] || (RES_CACHE[k] = buildRes(RES_RANGES.find(r => r.k === k)));
 function buildRes(rg) {
@@ -1849,7 +1880,27 @@ function buildRes(rg) {
     ...MOCK.rawData.products.map((p, ci) => ({ key: p.name + '|r', nm: p.name, dag: 'raw', ci })),
   ];
   layers.forEach(ly => { mem[ly.key] = new Array(n).fill(0); cpu[ly.key] = new Array(n).fill(0); });
-  const sum = (arr, k) => arr.reduce((a, p) => a + p[k].use, 0);
+  const sum = (arr, k, f = 'use') => arr.reduce((a, p) => a + p[k][f], 0);
+  // 그 시각에 실행 중인 Pod들의 request·limit 합 (실제: kube_pod_container_resource_requests / _limits, 끝난 Pod는 제외)
+  const zero = () => new Array(n).fill(0);
+  const req = { mem: zero(), cpu: zero() }, lim = { mem: zero(), cpu: zero() };
+  // rl = { mem: [req, lim], cpu: [req, lim] }. vary: 도는 Pod가 바뀌며 메모리 합이 계단처럼 변함, 실행중이면 마지막은 rl 그대로
+  function addRL(start, durMin, live, rl, vary, seed) {
+    const r = rng('resrl.' + seed);
+    const s = start.getTime(), e = live ? t1 : s + durMin * 60000;
+    const segs = [];
+    for (let at = s; at < e; at += lerp(25, 55, r()) * 60000) segs.push({ at, k: vary ? lerp(0.85, 1.1, r()) : 1 });
+    if (live && segs.length) segs[segs.length - 1].k = 1;
+    const r8 = v => Math.round(v / 8) * 8;
+    t.forEach((tt, i) => {
+      if (tt < s || tt > e) return;
+      let k = 1;
+      segs.forEach(g => { if (g.at <= tt) k = g.k; });
+      req.mem[i] += r8(rl.mem[0] * k); lim.mem[i] += r8(rl.mem[1] * k);
+      req.cpu[i] += rl.cpu[0]; lim.cpu[i] += rl.cpu[1];
+    });
+  }
+  const podRL = pods => ({ mem: [sum(pods, 'mem', 'req'), sum(pods, 'mem', 'lim')], cpu: [sum(pods, 'cpu', 'req'), sum(pods, 'cpu', 'lim')] });
   const DOWI = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 
   // 실행 하나를 더함. 종료 = 피크가 peak, 실행중(endAt 없음) = 마지막 값이 now
@@ -1891,7 +1942,9 @@ function buildRes(rg) {
       const live = status === 'run';
       const dur = live ? 0 : status === 'fail' ? lerp(120, 200, r()) : ((MOCK.thisWeek[p.name] || {}).durMin || lerp(270, 340, r()));
       const now = live && det && det.pods ? { mem: sum(det.pods, 'mem'), cpu: sum(det.pods, 'cpu') } : null;
-      addRun(p.name + '|p', st, dur, live, { mem: lerp(85, 125, r()), cpu: lerp(5, 8, r()) }, now, p.name + back);
+      const peak = { mem: lerp(85, 125, r()), cpu: lerp(5, 8, r()) };
+      addRun(p.name + '|p', st, dur, live, peak, now, p.name + back);
+      addRL(st, dur, live, now ? podRL(det.pods) : { mem: [peak.mem * 1.3, peak.mem * 1.85], cpu: [5, 11] }, true, p.name + back);
     });
   });
 
@@ -1911,6 +1964,8 @@ function buildRes(rg) {
       const dur = today.durMin || (status === 'fail' ? lerp(5, 20, r()) : long ? lerp(...RD.profile.longDur, r()) : lerp(...RD.profile.dur, r()));
       const now = live && today.pod ? { mem: today.pod.mem.use, cpu: today.pod.cpu.use } : null;
       addRun(p.name + '|r', st, dur, live, { mem: RD.profile.memLim * lerp(...RD.profile.mem, r()), cpu: lerp(...RD.profile.cpu, r()) }, now, 'r' + p.name + back);
+      const PF = RD.profile;
+      addRL(st, dur, live, { mem: [PF.memReq, PF.memLim], cpu: [PF.cpuReq, PF.cpuLim] }, false, 'r' + p.name + back);
     });
   });
 
@@ -1922,7 +1977,7 @@ function buildRes(rg) {
     cpu: sum(pipePods, 'cpu') + sum(rawPods, 'cpu'),
     pipePods: pipePods.length, rawPods: rawPods.length,
   };
-  return { t, names, layers, mem, cpu, cur, hours: rg.hours, stack: rg.stack };
+  return { t, names, layers, mem, cpu, req, lim, cur, hours: rg.hours, stack: rg.stack };
 }
 let RES = getRes(resRange);
 
@@ -1945,6 +2000,7 @@ function renderRes() {
     </div>
     <div class="res-right">
       <div class="res-head"><span class="unit">${isMem ? 'GiB' : 'core'}</span>
+        <button class="rlbtn${resRL ? ' on' : ''}" data-resrl aria-pressed="${resRL}"><i class="rq"></i>request<i class="lm"></i>limit</button>
         <select class="rsel" id="res-range" aria-label="기간">${RES_RANGES.map(r => `<option value="${r.k}"${r.k === resRange ? ' selected' : ''}>최근 ${r.label}</option>`).join('')}</select>
       </div>
       <div class="ts" id="res-chart" style="height:${resH}px"></div>
@@ -1981,7 +2037,8 @@ function drawRes() {
   let acc = new Array(n).fill(0);
   layers.forEach(ly => { acc = acc.map((a, i) => a + data[ly.key][i]); cum.push(acc); });
   const total = cum[cum.length - 1];
-  const ymax = Math.max(...total) * 1.12;
+  const RQ = RES.req[resMetric], LM = RES.lim[resMetric];
+  const ymax = Math.max(...total, ...(resRL ? [...RQ, ...LM] : [])) * (resRL ? 1.06 : 1.12);
   const t0 = t[0], t1 = t[n - 1];
   const x = v => L + (W - L - R) * (v - t0) / (t1 - t0);
   const y = v => T + (H - T - B) * (1 - v / ymax);
@@ -2021,7 +2078,26 @@ function drawRes() {
   s += `<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/><text class="ax" x="${L - 4}" y="${y(0) + 3}" text-anchor="end">0</text>`;
   // 지금 합계
   const cv = total[n - 1];
-  s += `<circle class="now" cx="${x(t1)}" cy="${y(cv)}" r="3.5"/><text class="lt nowv" x="${W - R + 8}" y="${Math.min(y(cv) + 3, H - B - 2)}">${cv.toFixed(1)} ${resMetric === 'mem' ? 'GiB' : 'core'}</text>`;
+  // 오른쪽 끝 값들: 서로 11px 이상 띄우고, 그래프 위아래로 벗어나지 않게 함 (값 크기 순서 유지)
+  const f = v => +v.toFixed(1), top = T + 2, bottom = H - B - 5, gap = 11;
+  const labs = [{ v: cv, cls: 'nowv', txt: `${cv.toFixed(1)} ${resMetric === 'mem' ? 'GiB' : 'core'}` }];
+  if (resRL && LM[n - 1]) labs.push({ v: RQ[n - 1], cls: '', txt: 'req ' + f(RQ[n - 1]) }, { v: LM[n - 1] + 1e-6, cls: 'lmt', txt: 'lim ' + f(LM[n - 1]) });
+  labs.sort((p, q) => q.v - p.v).forEach((l, i) => { l.y = Math.max(y(l.v), i ? labs[i - 1].y + gap : top); });
+  for (let i = labs.length - 1; i >= 0; i--) labs[i].y = Math.min(labs[i].y, i < labs.length - 1 ? labs[i + 1].y - gap : bottom);
+  const labHtml = labs.map(l => `<text class="lt ${l.cls}" x="${W - R + 8}" y="${l.y + 3}">${l.txt}</text>`).join('');
+  if (resRL) {   // request·limit 합계: 계단선. 도는 Pod가 없는 구간은 비움
+    const stepPath = a => {
+      let d = '';
+      a.forEach((v, i) => {
+        const pv = i ? a[i - 1] : v, px = x(t[i]).toFixed(1);
+        if (!v && !pv) return;
+        d += `${!d || (i && !pv) || !i ? 'M' : 'L'}${px},${y(pv).toFixed(1)} L${px},${y(v).toFixed(1)} `;
+      });
+      return d;
+    };
+    s += `<path class="lmv" d="${stepPath(LM)}"/><path class="rqv rs" d="${stepPath(RQ)}"/>`;
+  }
+  s += `<circle class="now" cx="${x(t1)}" cy="${y(cv)}" r="3.5"/>${labHtml}`;
   s += `<line class="hv" id="res-hv" x1="0" x2="0" y1="${T}" y2="${H - B}" style="display:none"/>`;
   el.innerHTML = s + '</svg>';
   el._geo = { L, R, W, t0, t1 };
@@ -2043,8 +2119,10 @@ document.getElementById('p0').addEventListener('mousemove', e => {
     .sort((a, b) => data[b.key][i] - data[a.key][i])
     .map(ly => `${sw(layerColor(ly))}${`${ly.nm} (${ly.dag === 'raw' ? 'raw' : 'pipe'})`.padEnd(12)}${data[ly.key][i].toFixed(1).padStart(7)}`);
   const tot = RES.layers.reduce((a, ly) => a + data[ly.key][i], 0);
+  const rl = !resRL ? '' : [['request', RES.req], ['limit', RES.lim]]
+    .map(([k, a]) => `\n${RES.stack ? sw('transparent') : ''}${k.padEnd(12)}${a[resMetric][i].toFixed(1).padStart(7)}`).join('');
   el.dataset.tip = '1';   // 전역 tooltip이 이 칸을 대상으로 잡게 함
-  el.dataset.tipHtml = `${md(tt)} (${DOW[tt.getDay()]}) ${pad(tt.getHours())}:${pad(tt.getMinutes())}\n${RES.stack ? sw('transparent') + '합계' + ' '.repeat(8) : '합계'}${tot.toFixed(1).padStart(7)} ${unit}${rows.length ? '\n' + rows.join('\n') : ''}`;
+  el.dataset.tipHtml = `${md(tt)} (${DOW[tt.getDay()]}) ${pad(tt.getHours())}:${pad(tt.getMinutes())}\n${RES.stack ? sw('transparent') : ''}합계${RES.stack || resRL ? ' '.repeat(8) : ''}${tot.toFixed(1).padStart(7)} ${unit}${rl}${rows.length ? '\n' + rows.join('\n') : ''}`;
   const hx = g.L + (g.W - g.L - g.R) * i / (RES.t.length - 1);
   hv.setAttribute('x1', hx); hv.setAttribute('x2', hx); hv.style.display = '';
 });
@@ -2059,6 +2137,7 @@ document.getElementById('p0').addEventListener('click', e => {
     animateResH(resOpen ? RES_H.big : RES_H.small);
     return;
   }
+  if (e.target.closest('[data-resrl]')) { resRL = !resRL; renderRes(); return; }
   const b = e.target.closest('[data-res]');
   if (!b || b.dataset.res === resMetric) return;
   resMetric = b.dataset.res;
@@ -2086,6 +2165,7 @@ const MP_VIEWS = [{ k: 'max', label: '최대' }, { k: 'p90', label: 'P90' }, { k
 let mpTab = 'pipeline';   // 상세를 연 쪽: pipeline | raw
 let mpSel = null;         // 누른 제품. null이면 요약 표
 let mpView = 'max';       // pipeline 모듈 × step 칸 값
+let mpFocus = null;       // pipeline 상세에서 누른 칸 ('M03.model'). 표 아래 주별 그래프
 
 // 목업: 제품마다 모듈·step별 기본 피크에 주별 추세·흔들림을 더해 8주치 실행 파일을 만듦
 function buildMemPeak() {
@@ -2203,6 +2283,11 @@ function mpInfo(kind, name) {
   return { xs: ds.filter(d => d.peak != null).map(d => d.peak), fail: ds.filter(d => d.st === 'fail').length, nul: 0 };
 }
 
+// 상세 제목: "메모리 피크 › PBEQ [pipeline]" — 한 줄 그대로, 제품명이 제목처럼 보이게
+function mpDetailHead(name, kind) {
+  return `<div class="panel-head mp-crumb"><h2>메모리 피크</h2><span class="sep">›</span><b class="pn">${name}</b>`
+    + `<span class="kind">${kind}</span><span class="sub">최근 ${MP_WEEKS}주 · GiB</span>${MP_BACK}</div>`;
+}
 function mpHead(sub, right) {
   return `<div class="panel-head"><h2>메모리 피크</h2><span class="sub">${sub}</span>${right}</div>`;
 }
@@ -2253,24 +2338,50 @@ function mpViewbar() {
   return `<div class="viewbar">${MP_VIEWS.map(v =>
     `<button data-mpview="${v.k}" class="${v.k === mpView ? 'on' : ''}">${v.label}</button>`).join('')}</div>`;
 }
-function mpCell(title, xs, c, k = mpView) {   // k: 칸에 보일 값 (max | p90 | avg)
+// k: 칸에 보일 값 (max | p90 | avg), xcls · attrs: 칸에 더 붙일 클래스 · 속성 (값이 있는 칸에만)
+function mpCell(title, xs, c, k = mpView, xcls = '', attrs = '') {
   const rl = `request ${+c.req.toFixed(1)} · limit ${+c.lim.toFixed(1)} GiB`;
   const st = mpStats(xs);
   if (!st) return `<td class="na" data-tip="${title}\n기록 없음\n${rl}">—</td>`;
   const v = st[k];
-  const cls = v >= c.lim * 0.9 ? 'near-lim' : v >= c.req * 0.9 ? 'near-req' : '';
-  return `<td class="${cls}" data-tip="${title}\n최대 ${st.max.toFixed(1)} · P90 ${st.p90.toFixed(1)} · 평균 ${st.avg.toFixed(1)} GiB\n${rl}">${v.toFixed(1)}</td>`;
+  const cls = [v >= c.lim * 0.9 ? 'near-lim' : v >= c.req * 0.9 ? 'near-req' : '', xcls].filter(Boolean).join(' ');
+  return `<td class="${cls}" ${attrs} data-tip="${title}\n최대 ${st.max.toFixed(1)} · P90 ${st.p90.toFixed(1)} · 평균 ${st.avg.toFixed(1)} GiB\n${rl}">${v.toFixed(1)}</td>`;
 }
-const MP_CMP_LEGEND = `<div class="panel-foot"><div class="legend">
-  <span><i class="pd" style="width:8px;height:8px;background:var(--warn)"></i>request 90%↑</span>
-  <span><i class="pd" style="width:8px;height:8px;background:var(--fail)"></i>limit 90%↑</span>
-</div></div>`;
+// 상세 표 위 한 줄: 왼쪽 토글(pipeline만) · 오른쪽 범례
+const MP_KEY = `<div class="legend mp-key">
+    <span><i class="pd" style="background:var(--warn)"></i>request 90%↑</span>
+    <span><i class="pd" style="background:var(--fail)"></i>limit 90%↑</span>
+  </div>`;
+const mpBar = () => `<div class="mp-bar">${mpViewbar()}${MP_KEY}</div>`;   // pipeline: 토글 + 범례 / raw: 범례는 그래프 제목 줄에
+
+// 점 그래프 (raw 일별 · pipeline 주별 공통): 점 = 실행 피크, 현재 request 실선 · limit 점선
+//   n: 가로 칸 수, pts: [{ i, v, tip }], labels: [{ i, text }]. 실패한 실행은 점 없음
+function mpDotChart(title, n, pts, labels, c, withKey = false) {   // withKey: 제목 줄 오른쪽에 범례 (raw)
+  const W = 380, H = 120, L = 24, R = 46, T = 8, B = 18, pad = n <= 10 ? 10 : 0;   // 점이 적으면 양 끝 여백
+  const ymax = Math.max(c.lim, ...pts.map(p => p.v)) * 1.08;
+  const x = i => L + pad + (W - L - R - 2 * pad) * i / Math.max(1, n - 1);
+  const y = v => T + (H - T - B) * (1 - v / ymax);
+  const step = ymax > 40 ? 16 : 8;
+  let s = `<svg class="tsv mpc" width="${W}" height="${H}">`;
+  for (let v = step; v < ymax; v += step)
+    s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
+  s += `<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/><text class="ax" x="${L - 4}" y="${y(0) + 3}" text-anchor="end">0</text>`;
+  labels.forEach(lb => { s += `<text class="ax" x="${x(lb.i)}" y="${H - 4}" text-anchor="middle">${lb.text}</text>`; });
+  s += `<line class="rq" x1="${L}" x2="${W - R}" y1="${y(c.req)}" y2="${y(c.req)}"/><text class="lt" x="${W - R + 4}" y="${y(c.req) + 3}">req ${+c.req.toFixed(1)}</text>`;
+  s += `<line class="lm" x1="${L}" x2="${W - R}" y1="${y(c.lim)}" y2="${y(c.lim)}"/><text class="lt lmt" x="${W - R + 4}" y="${y(c.lim) + 3}">lim ${+c.lim.toFixed(1)}</text>`;
+  pts.forEach(p => {
+    const cls = p.v >= c.lim * 0.9 ? ' near-lim' : p.v >= c.req * 0.9 ? ' near-req' : '';
+    s += `<circle class="mpd${cls}" cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2.5" data-tip="${p.tip}"/>`;
+  });
+  return `<div class="sec-title mp-ct">${title}${withKey ? MP_KEY : ''}</div>${s}</svg>`;
+}
 
 // pipeline 제품을 누르면: 모듈 × step, 칸 = 최근 8주 성공 실행의 최대 / P90 / 평균
+//   칸을 누르면 표 아래에 그 모듈·step의 주별 실행 피크 그래프 (같은 칸을 다시 누르면 닫힘)
 function mpDetailHtml(name) {
-  const D = MP[name], steps = MOCK.steps, cfg = mpConfig(name);
+  const D = MP[name], steps = MOCK.steps, cfg = mpConfig(name), weeks = weekRanges(MP_WEEKS);
   const ok = w => w.st === 'ok' && w.tasks;   // 실패한 실행은 요약에서 뺌
-  let h = mpHead(`${name} · pipeline · 최근 ${MP_WEEKS}주 · GiB`, MP_BACK) + mpViewbar();
+  let h = mpDetailHead(name, 'pipeline') + mpBar();
   h += '<div class="mpt"><table class="mps"><thead><tr><th class="nm">모듈</th>'
     + steps.map(s => `<th>${s}</th>`).join('') + '</tr></thead><tbody>';
   D.mods.forEach(m => {
@@ -2278,49 +2389,38 @@ function mpDetailHtml(name) {
     steps.forEach(s => {
       const key = `${m}.${s}`;
       const xs = D.weeks.filter(ok).map(w => w.tasks[key]).filter(v => v != null);   // null = 기록 없음 → 뺌
-      h += mpCell(`${m} · ${s}`, xs, cfg[key]);
+      h += mpCell(`${m} · ${s}`, xs, cfg[key], mpView, `pick${mpFocus === key ? ' sel' : ''}`, `data-mpcell="${key}"`);
     });
     h += '</tr>';
   });
-  return h + '</tbody></table></div>' + MP_CMP_LEGEND;
+  h += '</tbody></table></div>';
+  if (mpFocus && cfg[mpFocus]) {
+    const [m, s] = mpFocus.split('.');
+    const pts = D.weeks.map((w, i) => ({ i, v: ok(w) ? w.tasks[mpFocus] : null }))
+      .filter(p => p.v != null)
+      .map(p => ({ ...p, tip: `${weeks[p.i].start}~${weeks[p.i].end}  ${p.v.toFixed(1)} GiB` }));
+    const labels = weeks.map((w, i) => ({ i, text: w.start })).filter(lb => lb.i % 2 === 0);
+    h += mpDotChart(`${m} · ${s} · 주별 실행 피크`, MP_WEEKS, pts, labels, cfg[mpFocus]);
+  }
+  return h;
 }
 
 // raw_data 제품을 누르면: 태스크가 하나라 토글 없이 최대 · P90 · 평균을 한 줄에 (비교 방식은 pipeline과 같음)
+//   아래에 일별 실행 피크 그래프
 function mpRawDetailHtml(name) {
   const xs = mpInfo('raw', name).xs, c = mpRawConfig();
-  let h = mpHead(`${name} · raw_data · 최근 ${MP_WEEKS}주 · GiB`, MP_BACK);
+  let h = mpDetailHead(name, 'raw_data');
   h += '<div class="mpt fit"><table class="mps"><thead><tr><th class="nm">태스크</th>'
     + MP_VIEWS.map(v => `<th>${v.label}</th>`).join('') + '</tr></thead><tbody>';
   h += `<tr><td class="nm">raw</td>${MP_VIEWS.map(v => mpCell('raw', xs, c, v.k)).join('')}</tr>`;
-  h += '</tbody></table></div>' + mpRawChart(name, c);
-  return h + MP_CMP_LEGEND;
-}
-
-// raw 상세 아래: 최근 8주 일별 실행 피크 점 + 현재 request(실선)·limit(점선). 실패한 날은 점 없음
-function mpRawChart(name, c) {
-  const days = MPR[name].days.filter(d => d.st !== 'future'), n = days.length;   // 오늘까지
-  const W = 380, H = 120, L = 24, R = 46, T = 8, B = 18;
-  const pts = days.map((d, i) => ({ i, d })).filter(o => o.d.peak != null);
-  const ymax = Math.max(c.lim, ...pts.map(o => o.d.peak)) * 1.08;
-  const x = i => L + (W - L - R) * i / (n - 1);
-  const y = v => T + (H - T - B) * (1 - v / ymax);
-  const step = ymax > 40 ? 16 : 8;
-  let s = `<svg class="tsv mpc" width="${W}" height="${H}">`;
-  for (let v = step; v < ymax; v += step)
-    s += `<line class="gl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
-  s += `<line class="base" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/><text class="ax" x="${L - 4}" y="${y(0) + 3}" text-anchor="end">0</text>`;
-  // 날짜: 2주마다 월요일
-  days.forEach((d, i) => {
-    if (d.date.getDay() === 1 && Math.floor(i / 7) % 2 === 0)
-      s += `<text class="ax" x="${x(i)}" y="${H - 4}" text-anchor="middle">${md(d.date)}</text>`;
-  });
-  s += `<line class="rq" x1="${L}" x2="${W - R}" y1="${y(c.req)}" y2="${y(c.req)}"/><text class="lt" x="${W - R + 4}" y="${y(c.req) + 3}">req ${+c.req.toFixed(1)}</text>`;
-  s += `<line class="lm" x1="${L}" x2="${W - R}" y1="${y(c.lim)}" y2="${y(c.lim)}"/><text class="lt lmt" x="${W - R + 4}" y="${y(c.lim) + 3}">lim ${+c.lim.toFixed(1)}</text>`;
-  pts.forEach(({ i, d }) => {
-    const cls = d.peak >= c.lim * 0.9 ? ' near-lim' : d.peak >= c.req * 0.9 ? ' near-req' : '';
-    s += `<circle class="mpd${cls}" cx="${x(i).toFixed(1)}" cy="${y(d.peak).toFixed(1)}" r="2.5" data-tip="${md(d.date)} (${DOW[d.date.getDay()]})  ${d.peak.toFixed(1)} GiB"/>`;
-  });
-  return `<div class="sec-title" style="margin:14px 0 2px">일별 실행 피크</div>${s}</svg>`;
+  h += '</tbody></table></div>';
+  const days = MPR[name].days.filter(d => d.st !== 'future');   // 오늘까지
+  const pts = days.map((d, i) => ({ i, v: d.peak, d })).filter(p => p.v != null)
+    .map(p => ({ i: p.i, v: p.v, tip: `${md(p.d.date)} (${DOW[p.d.date.getDay()]})  ${p.v.toFixed(1)} GiB` }));
+  const labels = days.map((d, i) => ({ i, d })).filter(o => o.d.date.getDay() === 1 && Math.floor(o.i / 7) % 2 === 0)
+    .map(o => ({ i: o.i, text: md(o.d.date) }));   // 2주마다 월요일
+  h += mpDotChart('일별 실행 피크', days.length, pts, labels, c, true);
+  return h;
 }
 
 function renderMemPeak() {
@@ -2330,11 +2430,13 @@ function renderMemPeak() {
 
 const P4 = document.getElementById('p4');
 P4.addEventListener('click', e => {
-  if (e.target.closest('[data-mpback]')) { mpSel = null; renderMemPeak(); return; }
+  if (e.target.closest('[data-mpback]')) { mpSel = null; mpFocus = null; renderMemPeak(); return; }
   const v = e.target.closest('[data-mpview]');
   if (v) { mpView = v.dataset.mpview; renderMemPeak(); return; }
+  const cell = e.target.closest('[data-mpcell]');
+  if (cell) { mpFocus = mpFocus === cell.dataset.mpcell ? null : cell.dataset.mpcell; renderMemPeak(); return; }
   const o = e.target.closest('[data-mpopen]');
-  if (o) { const [kind, nm] = o.dataset.mpopen.split('|'); mpTab = kind === 'raw' ? 'raw' : 'pipeline'; mpSel = nm; renderMemPeak(); }
+  if (o) { const [kind, nm] = o.dataset.mpopen.split('|'); mpTab = kind === 'raw' ? 'raw' : 'pipeline'; mpSel = nm; mpFocus = null; renderMemPeak(); }
 });
 // 요약 표: 마우스를 올린 칸의 묶음(최대·P90·평균 3칸)을 함께 강조
 P4.addEventListener('mouseover', e => {
